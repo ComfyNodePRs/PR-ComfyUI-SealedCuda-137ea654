@@ -58,7 +58,8 @@ class SealedNATTEN:
         with torch.no_grad():
             delta = proj_out(attn(proj_in(x)))
             y = (x + strength * delta).clamp(0.0, 1.0)
-        return (y.cpu(),)
+        # Sealed workers return numpy at the wire boundary; the host rebuilds the IMAGE tensor.
+        return (y.cpu().numpy(),)
 
 
 class SealedFusedSSIM:
