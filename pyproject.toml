@@ -1,0 +1,23 @@
+[project]
+name = "comfyui-sealedcuda"
+version = "0.1.0"
+description = "Sealed-worker CUDA image nodes (NATTEN, fused-ssim) sourced from prebuilt cuda-wheels"
+requires-python = ">=3.12"
+dependencies = [
+    "torch==2.8.0+cu126",
+    "natten==0.21.6+cu126torch2.8",
+    "fused_ssim==0.0.0+cu126torch2.8",
+    "numpy",
+]
+
+[tool.comfy.isolation]
+can_isolate = true
+share_torch = false
+package_manager = "conda"
+execution_model = "sealed_worker"
+conda_python = "3.12.*"
+conda_channels = ["conda-forge"]
+extra_index_urls = [
+    "https://download.pytorch.org/whl/cu126",
+    "https://pozzettiandrea.github.io/cuda-wheels/",
+]
