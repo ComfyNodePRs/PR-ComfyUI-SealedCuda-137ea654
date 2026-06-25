@@ -1,13 +1,27 @@
 import torch
 
 
-def _to_bhwc_cuda(image):
-    """Coerce a ComfyUI IMAGE (torch tensor or numpy) to a (B,H,W,C) float32 CUDA tensor."""
+def _pick_device():
+    """First CUDA device whose compute capability the cu126 wheels can target (<= sm_90).
+
+    A host may expose a newer GPU (e.g. Blackwell sm_120) that the cu126 build has no
+    kernels for; selecting a supported device keeps the sealed worker portable.
+    """
+    if not torch.cuda.is_available():
+        raise RuntimeError("SealedCuda requires a CUDA GPU")
+    for i in range(torch.cuda.device_count()):
+        if torch.cuda.get_device_capability(i) <= (9, 0):
+            return torch.device(f"cuda:{i}")
+    return torch.device("cuda:0")
+
+
+def _to_bhwc(image, device):
+    """Coerce a ComfyUI IMAGE (torch tensor or numpy) to a (B,H,W,C) float32 tensor on device."""
     if not torch.is_tensor(image):
         image = torch.as_tensor(image)
     if image.dim() == 3:
         image = image.unsqueeze(0)
-    return image.to(device="cuda", dtype=torch.float32)
+    return image.to(device=device, dtype=torch.float32)
 
 
 class SealedNATTEN:
@@ -33,13 +47,14 @@ class SealedNATTEN:
     def run(self, image, embed_dim, num_heads, kernel_size, strength, seed):
         import natten
 
-        x = _to_bhwc_cuda(image)
+        device = _pick_device()
+        x = _to_bhwc(image, device)
         torch.manual_seed(seed)
-        proj_in = torch.nn.Linear(x.shape[-1], embed_dim).cuda()
+        proj_in = torch.nn.Linear(x.shape[-1], embed_dim).to(device)
         attn = natten.NeighborhoodAttention2D(
             embed_dim=embed_dim, num_heads=num_heads, kernel_size=kernel_size
-        ).cuda()
-        proj_out = torch.nn.Linear(embed_dim, x.shape[-1]).cuda()
+        ).to(device)
+        proj_out = torch.nn.Linear(embed_dim, x.shape[-1]).to(device)
         with torch.no_grad():
             delta = proj_out(attn(proj_in(x)))
             y = (x + strength * delta).clamp(0.0, 1.0)
@@ -66,8 +81,9 @@ class SealedFusedSSIM:
     def run(self, image_a, image_b):
         import fused_ssim
 
-        a = _to_bhwc_cuda(image_a).permute(0, 3, 1, 2).contiguous()
-        b = _to_bhwc_cuda(image_b).permute(0, 3, 1, 2).contiguous()
+        device = _pick_device()
+        a = _to_bhwc(image_a, device).permute(0, 3, 1, 2).contiguous()
+        b = _to_bhwc(image_b, device).permute(0, 3, 1, 2).contiguous()
         with torch.no_grad():
             value = fused_ssim.fused_ssim(a, b, train=False)
         return (float(value),)
